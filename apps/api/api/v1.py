@@ -32,6 +32,7 @@ from ..ai import build_provider_from_db
 from ..core.db import get_db
 from ..models.blobs import Blob
 from ..models.documents import Document, DocumentSourceType, DocumentVersion
+from ..services.document_lifecycle import trash_documents
 from ..models.exploration_grants import ExplorationGrant
 from ..models.processing import ProcessingJob
 from ..security.api_auth import (
@@ -99,6 +100,7 @@ _read_identity = require_api_identity("knowledge:read", allow_exploration=True)
 _search_identity = require_api_identity("knowledge:search", allow_exploration=True)
 _ask_identity = require_api_identity("knowledge:ask", allow_exploration=True)
 _write_identity = require_api_identity("documents:write")
+_delete_identity = require_api_identity("documents:delete")
 MAX_ACTIVE_EXPLORATION_GRANTS = 500
 
 
@@ -480,6 +482,32 @@ async def upload_document_v1(
         raise
 
 
+@router.delete("/documents/{document_id}", status_code=204)
+async def trash_document_v1(
+    document_id: int,
+    identity: APIIdentity = Depends(_delete_identity),  # noqa: B008
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> None:
+    """Move a document to the recycle bin with a workspace-bound PAT."""
+    workspace_id = identity.bound_workspace_id
+    if identity.auth_method != "pat" or workspace_id is None:
+        raise HTTPException(status_code=403, detail={
+            "code": "workspace_bound_pat_required",
+            "message": "请使用已绑定工作空间的删除令牌",
+        })
+    document = await db.scalar(
+        select(Document)
+        .where(Document.id == document_id, Document.workspace_id == workspace_id)
+        .with_for_update()
+    )
+    if document is None:
+        raise HTTPException(status_code=404, detail={
+            "code": "document_not_found",
+            "message": "知识文档不存在",
+        })
+    await trash_documents(db, [document])
+
+
 @router.get("/documents/{document_id}/processing-status", response_model=dict[str, Any])
 async def get_document_processing_status_v1(
     document_id: int,
@@ -566,8 +594,10 @@ async def capabilities(
             "knowledge:search",
             "knowledge:ask",
             "documents:write",
+            "documents:delete",
         ],
         "features": {
+            "document_trash": True,
             "saved_scopes": True,
             "facets": True,
             "lexical_search": True,

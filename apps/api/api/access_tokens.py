@@ -28,7 +28,7 @@ MAX_ACTIVE_TOKENS = 20
 
 class CreateAccessTokenPayload(BaseModel):
     name: str = Field(min_length=1, max_length=255)
-    scopes: list[str] = Field(default_factory=lambda: sorted(PAT_SCOPES))
+    scopes: list[str] = Field(default_factory=lambda: sorted(PAT_SCOPES - {"documents:delete"}))
     expires_at: datetime | None = None
     workspace_id: int | None = Field(default=None, ge=1)
 
@@ -88,6 +88,8 @@ async def create_access_token(
     admin: Admin = Depends(require_admin),  # noqa: B008
     db: AsyncSession = Depends(get_db),  # noqa: B008
 ) -> dict[str, Any]:
+    if "documents:delete" in payload.scopes and payload.workspace_id is None:
+        raise HTTPException(status_code=400, detail={"code": "workspace_required", "message": "文档删除权限要求绑定工作空间"})
     if payload.workspace_id is not None:
         workspace = await db.get(Workspace, payload.workspace_id)
         if workspace is None or workspace.status != "active":

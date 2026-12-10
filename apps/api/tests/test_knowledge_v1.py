@@ -418,6 +418,40 @@ def test_bound_token_uploads_and_manages_scope_keys(client, filename, mime):
     assert invalid_batch.status_code == 400
 
 
+def test_external_trash_requires_explicit_workspace_bound_permission(client):
+    test_client, _ = client
+    _enable_real_login()
+    _setup_owner(test_client)
+    workspace = test_client.get("/api/workspaces/current").json()
+    other = test_client.post("/api/workspaces", json={"slug": "other", "name": "Other"}).json()
+    note = {"title": "Trash test", "content": "Retained source"}
+    own_document = test_client.post("/api/notes", json=note).json()["id"]
+    other_document = test_client.post(
+        "/api/notes", json=note, headers={"X-Cangzhi-Workspace": "other"},
+    ).json()["id"]
+
+    def create_token(**fields):
+        return test_client.post("/api/access-tokens", json={"name": "Trash test", **fields})
+
+    assert create_token(scopes=["documents:delete"]).status_code == 400
+    default = create_token().json()
+    assert "documents:delete" not in default["item"]["scopes"]
+    bound = create_token(scopes=["documents:delete"], workspace_id=workspace["id"])
+    assert bound.status_code == 201
+    path = f"/api/v1/documents/{own_document}"
+    assert test_client.delete(path).status_code == 403
+    test_client.cookies.clear()
+    assert test_client.delete(path).status_code == 401
+    assert test_client.delete(path, headers={"Authorization": f"Bearer {default['token']}"}).status_code == 403
+    headers = {"Authorization": f"Bearer {bound.json()['token']}"}
+    assert other["id"] != workspace["id"]
+    assert test_client.delete(f"/api/v1/documents/{other_document}", headers=headers).status_code == 404
+    for _ in range(2):
+        result = test_client.delete(path, headers=headers)
+        assert result.status_code == 204
+        assert result.content == b""
+
+
 def test_bound_token_cannot_switch_workspace(client):
     test_client, _ = client
     _enable_real_login()

@@ -35,6 +35,7 @@ PAT_SCOPES = frozenset(
         "knowledge:search",
         "knowledge:ask",
         "documents:write",
+        "documents:delete",
     }
 )
 

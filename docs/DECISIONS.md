@@ -1,5 +1,6 @@
 # 藏知关键技术决策
 
+- [ADR-041：外部 API 移入回收站](ADR-041-external-document-trash.md)
 - [ADR-040：独立图片上传与有界 OCR 方向纠正](ADR-040-image-upload-ocr.md)
 - [ADR-039：Office 容器的上传 MIME 兼容](ADR-039-office-upload-mime.md)
 

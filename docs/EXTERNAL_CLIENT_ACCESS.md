@@ -32,6 +32,10 @@ Document <──多对多──> opaque scope_key（id-a / id-b / ...）
 | `knowledge:search` | 检索和数据集精确查询 |
 | `knowledge:ask` | 快速/深度问答 |
 | `documents:write` | 上传文档、修改 Scope Key |
+| `documents:delete` | 移入回收站，须显式勾选并绑定工作空间 |
+
+使用 `DELETE /api/v1/documents/{document_id}` 回收上传返回的文档 ID。
+重复调用返回 `204`，恢复和永久删除在管理后台操作。
 
 绑定空间的令牌不接受切换空间。旧的未绑定令牌仍可用 `X-Cangzhi-Workspace` 选择空间。
 现有 PAT 可以继续直接连接 `/api/mcp`，行为不变，并可探索其整个工作空间。

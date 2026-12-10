@@ -38,6 +38,7 @@ const scopeLabels: Record<string, string> = {
   'knowledge:search': '检索知识',
   'knowledge:ask': '问知识库与表格精确计算',
   'documents:write': '上传文档与管理 Scope Key',
+  'documents:delete': '将文档移入回收站（须绑定空间）',
 };
 
 export default function AccessSettingsPage() {
@@ -65,6 +66,7 @@ export default function AccessSettingsPage() {
   const [currentWorkspaceSlug, setCurrentWorkspaceSlug] = useState('default');
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [workspaceId, setWorkspaceId] = useState<number | null>(null);
+  const needsWorkspace = scopes.includes('documents:delete') && workspaceId === null;
 
   useEffect(() => {
     let cancelled = false;
@@ -107,7 +109,7 @@ export default function AccessSettingsPage() {
 
   const createToken = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!name.trim() || scopes.length === 0 || saving) return;
+    if (!name.trim() || scopes.length === 0 || saving || needsWorkspace) return;
     setSaving(true);
     setError(null);
     try {
@@ -294,11 +296,12 @@ export default function AccessSettingsPage() {
             </fieldset>
             <button
               type="submit"
-              disabled={!name.trim() || scopes.length === 0 || saving}
+              disabled={!name.trim() || scopes.length === 0 || saving || needsWorkspace}
               className="w-full rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800 disabled:bg-slate-300"
             >
               {saving ? '正在创建…' : '创建令牌'}
             </button>
+            {needsWorkspace && <p className="text-sm text-amber-800">请先选择要绑定的工作空间。</p>}
           </form>
         </section>
 
@@ -390,8 +393,8 @@ export default function AccessSettingsPage() {
                       : '未绑定空间（兼容模式）'}
                   </p>
                   {tokenStatus(item) === 'active' && !item.scopes.includes('knowledge:ask') && (
-                      <details className="mt-2 text-[11px] leading-5 text-slate-500"><summary className="cursor-pointer">权限说明：仅读取与检索</summary><p>
-                        这枚令牌只能读取和检索，不能调用 MCP 的
+                      <details className="mt-2 text-[11px] leading-5 text-slate-500"><summary className="cursor-pointer">问答权限说明</summary><p>
+                        这枚令牌未授予问答权限，不能调用 MCP 的
                         knowledge_ask。若需要完整问答或表格精确计算，请新建令牌并勾选
                         “问知识库与表格精确计算”。
                       </p></details>
@@ -455,8 +458,7 @@ export default function AccessSettingsPage() {
               </p>
               {!scopes.includes('knowledge:ask') && (
                 <p className="mt-3 rounded-lg bg-amber-100/70 px-3 py-2 text-xs leading-5 text-amber-900">
-                  当前令牌未包含 knowledge:ask，只能使用 knowledge_search 获取片段，
-                  不能让藏知直接回答或精确计算表格。
+                  当前令牌未包含 knowledge:ask，无法让藏知直接回答或执行问答中的表格计算。
                 </p>
               )}
               <CopyBlock

@@ -620,9 +620,20 @@ python -m apps.cli ask "统计各状态缺陷数量" --scope project_x
 - `knowledge:search`：执行知识检索与数据集查询。
 - `knowledge:ask`：调用藏知配置的对话模型生成带引用回答。
 - `documents:write`：上传文档和管理文档 Scope Key，不包含删除或任意 SQL。
+- `documents:delete`：使用工作空间绑定 PAT 将单篇文档移入回收站。
 
 读取和检索是推荐的默认权限。文档上传和 Scope Key 管理已经通过独立
-`documents:write` 开放；删除、令牌管理和任意 SQL 仍不对外开放。
+`documents:write` 开放。永久删除、令牌管理和任意 SQL 仍由管理端控制或不开放。
+
+`DELETE /api/v1/documents/{document_id}` 接受显式授予 `documents:delete` 的
+空间绑定 PAT。成功或已在回收站返回 `204`（空响应），文档不存在或属于其他空间
+返回 `404`。缺少有效凭证返回 `401`，凭证类型或权限不符返回 `403`。
+在管理后台的回收站恢复文档。
+
+```bash
+curl -i -X DELETE "${CANGZHI_URL}/api/v1/documents/123" \
+  -H "Authorization: Bearer ${CANGZHI_TOKEN}"
+```
 
 ### 6.2 错误约定
 
