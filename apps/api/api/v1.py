@@ -270,6 +270,13 @@ async def create_exploration_grant(
     if not isinstance(workspace_id, int):
         raise HTTPException(status_code=400, detail="工作空间上下文不可用")
     now = now_utc()
+    from ..models.auth import PersonalAccessToken
+
+    parent = await db.scalar(select(PersonalAccessToken).where(
+        PersonalAccessToken.id == identity.pat_id,
+    ).with_for_update().execution_options(populate_existing=True))
+    if parent is None or not parent.is_valid or "knowledge:read" not in (parent.scopes or []):
+        raise HTTPException(403, detail={"code": "insufficient_scope", "message": "父令牌须具有读取权限"})
     active_count = int(
         await db.scalar(
             select(func.count(ExplorationGrant.id)).where(
@@ -291,7 +298,7 @@ async def create_exploration_grant(
     plaintext = generate_exploration_grant_token()
     grant_scopes = sorted(
         scope
-        for scope in identity.scopes
+        for scope in (parent.scopes or [])
         if scope in {"knowledge:read", "knowledge:search", "knowledge:ask"}
     )
     grant = ExplorationGrant(

@@ -301,6 +301,8 @@ Parquet/DuckDB 执行后端、文档 Scope Key 与短期知识探索凭证），
 
 ## 3. 进行中任务
 
+- Codex，`codex/edit-pat-scopes`，管理员令牌权限编辑与探索凭证缩权。
+
 
 - CZ-U14 首批已按用户授权合并并部署 v1.4.15，见最近完成；其他列表推广与
   令牌服务端分页仍保留在 USABILITY_REVIEW / BACKLOG。

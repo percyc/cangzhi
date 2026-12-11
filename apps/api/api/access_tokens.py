@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import logging
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..api.auth import require_admin
 from ..core.db import get_db
 from ..models.auth import Admin, PersonalAccessToken
+from ..models.exploration_grants import ExplorationGrant
 from ..models.workspaces import Workspace
 from ..security.api_auth import (
     PAT_SCOPES,
@@ -24,6 +26,7 @@ from ..security.auth import now_utc
 
 router = APIRouter(prefix="/access-tokens", tags=["access-tokens"])
 MAX_ACTIVE_TOKENS = 20
+logger = logging.getLogger(__name__)
 
 
 class CreateAccessTokenPayload(BaseModel):
@@ -136,6 +139,60 @@ async def create_access_token(
             "authorization_header": f"Bearer {plaintext}",
         },
     }
+
+
+class EditScopesPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    scopes: list[str] = Field(min_length=1, max_length=len(PAT_SCOPES))
+    expected_scopes: list[str] = Field(max_length=len(PAT_SCOPES))
+
+    @field_validator("scopes")
+    @classmethod
+    def validate_scopes(cls, value: list[str]) -> list[str]:
+        return CreateAccessTokenPayload.validate_scopes(value)
+
+
+@router.patch("/{token_id}/scopes")
+async def edit_access_token_scopes(
+    token_id: int,
+    payload: EditScopesPayload,
+    admin: Admin = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    row = await db.scalar(select(PersonalAccessToken).where(
+        PersonalAccessToken.id == token_id,
+        PersonalAccessToken.admin_id == admin.id,
+    ).with_for_update())
+    if row is None:
+        raise HTTPException(404, detail={"message": "访问令牌不存在"})
+    if not row.is_valid:
+        raise HTTPException(409, detail={"message": "只能编辑有效令牌"})
+    previous = set(row.scopes or [])
+    updated = set(payload.scopes)
+    if previous != set(payload.expected_scopes):
+        raise HTTPException(409, detail={"message": "权限已变化，请刷新页面后重新编辑"})
+    if "documents:delete" in updated:
+        workspace = await db.get(Workspace, row.workspace_id) if row.workspace_id else None
+        if workspace is None or workspace.status != "active":
+            raise HTTPException(400, detail={"message": "文档删除权限要求绑定有效工作空间"})
+    if previous == updated:
+        return {"item": row.to_public_dict()}
+
+    row.scopes = payload.scopes
+    if previous - updated:
+        grants = await db.scalars(select(ExplorationGrant).where(
+            ExplorationGrant.created_by_pat_id == token_id,
+            ExplorationGrant.revoked_at.is_(None),
+            ExplorationGrant.expires_at > now_utc(),
+        ))
+        for grant in grants:
+            grant.scopes = sorted(set(grant.scopes or []) & updated)
+    admin_id = admin.id
+    await db.commit()
+    logger.info("PAT scopes changed admin_id=%s token_id=%s before=%s after=%s",
+                admin_id, token_id, sorted(previous), payload.scopes)
+    await db.refresh(row)
+    return {"item": row.to_public_dict()}
 
 
 @router.post("/{token_id}/revoke", response_model=dict[str, Any])

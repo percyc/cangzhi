@@ -43,6 +43,10 @@ const scopeLabels: Record<string, string> = {
 
 export default function AccessSettingsPage() {
   const [items, setItems] = useState<AccessToken[]>([]);
+  const [editing, setEditing] = useState<AccessToken | null>(null);
+  const [editedScopes, setEditedScopes] = useState<string[]>([]);
+  const [updatingScopes, setUpdatingScopes] = useState(false);
+  const [scopeError, setScopeError] = useState('');
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [page, setPage] = useState(1);
@@ -207,6 +211,31 @@ export default function AccessSettingsPage() {
     }
   };
 
+  async function saveScopes() {
+    if (!editing || !editedScopes.length || updatingScopes) return;
+    const added = editedScopes.filter(scope => !editing.scopes.includes(scope));
+    if (added.length && !window.confirm(
+      `新增权限：${added.map(scope => scopeLabels[scope] ?? scope).join('、')}。所有持有此令牌的客户端都会获得这些权限。确定保存？`,
+    )) return;
+    setUpdatingScopes(true);
+    setScopeError('');
+    try {
+      const response = await fetch(`/api/access-tokens/${editing.id}/scopes`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scopes: editedScopes, expected_scopes: editing.scopes }),
+      });
+      if (!response.ok) throw new Error(await errorMessage(response));
+      const { item } = await response.json() as { item: AccessToken };
+      setItems(current => current.map(value => value.id === item.id ? item : value));
+      setEditing(null);
+    } catch (reason) {
+      setScopeError(reason instanceof Error ? reason.message : '保存权限失败');
+    } finally {
+      setUpdatingScopes(false);
+    }
+  }
+
   return (
     <main className="settings-shell mx-auto max-w-5xl px-5 py-9">
       <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">
@@ -362,15 +391,43 @@ export default function AccessSettingsPage() {
                         </button>
                       </div>
                     ) : (
+                      <div className="flex shrink-0 gap-3">
+                      {tokenStatus(item) === 'active' && <button type="button" disabled={updatingScopes}
+                        onClick={() => { setEditing(item); setEditedScopes(item.scopes); setScopeError(''); }}
+                        className="text-xs text-blue-700 hover:underline">编辑权限</button>}
                       <button
                         type="button"
                         onClick={() => void revoke(item)}
-                        className="text-xs text-red-600 hover:underline"
+                        disabled={updatingScopes || editing?.id === item.id}
+                        className="text-xs text-red-600 hover:underline disabled:opacity-40"
                       >
                         撤销
                       </button>
+                      </div>
                     )}
                   </div>
+                  {editing?.id === item.id && (
+                    <fieldset disabled={updatingScopes} className="mt-3 space-y-2 rounded-lg border border-slate-200 p-3 text-sm">
+                      <legend className="px-1 font-medium">编辑权限</legend>
+                      {item.workspace_id === null && <p className="text-xs text-slate-500">回收文档权限仅适用于已绑定工作空间的令牌。</p>}
+                      {Object.entries(scopeLabels).map(([scope, label]) => (
+                        <label key={scope} className="flex items-center gap-2">
+                          <input type="checkbox" checked={editedScopes.includes(scope)}
+                            disabled={scope === 'documents:delete' && item.workspace_id === null}
+                            onChange={event => {
+                              const checked = event.target.checked;
+                              setEditedScopes(current => checked ? [...current, scope] : current.filter(value => value !== scope));
+                            }} />
+                          {label}
+                        </label>
+                      ))}
+                      {scopeError && <p role="alert" className="text-red-700">{scopeError}</p>}
+                      <div className="flex gap-3">
+                        <button type="button" disabled={!editedScopes.length} onClick={() => void saveScopes()} className="text-blue-700 disabled:opacity-40">保存权限</button>
+                        <button type="button" onClick={() => setEditing(null)}>取消</button>
+                      </div>
+                    </fieldset>
+                  )}
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {item.scopes.map((scope) => (
                       <span

@@ -164,7 +164,7 @@ async def resolve_identity(
         identity = APIIdentity(
             admin=admin,
             auth_method="exploration",
-            scopes=frozenset(grant.scopes or []),
+            scopes=frozenset(grant.scopes or []) & frozenset(creator_pat.scopes or []),
             bound_workspace_id=grant.workspace_id,
             exploration_grant_id=grant.id,
             exploration_boundary=boundary,

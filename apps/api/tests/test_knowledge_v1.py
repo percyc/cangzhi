@@ -452,6 +452,50 @@ def test_external_trash_requires_explicit_workspace_bound_permission(client):
         assert result.content == b""
 
 
+def test_admin_edits_pat_scopes_and_permanently_narrows_existing_grants(client):
+    test_client, _ = client
+    _enable_real_login()
+    _setup_owner(test_client)
+    note = test_client.post("/api/notes", json={"title": "Scope", "content": "Source"}).json()
+    initial = ["knowledge:read", "knowledge:search"]
+    token = test_client.post("/api/access-tokens", json={"name": "Editable", "scopes": initial}).json()
+    pat = {"Authorization": f"Bearer {token['token']}"}
+    grant = test_client.post("/api/v1/exploration-grants", headers=pat, json={
+        "document_selection": {"document_ids": [note["id"]]},
+    })
+    assert grant.status_code == 201
+    grant_headers = {"Authorization": f"Bearer {grant.json()['token']}"}
+    path = f"/api/access-tokens/{token['item']['id']}/scopes"
+    narrowed = ["knowledge:search"]
+    assert test_client.patch(path, json={
+        "expected_scopes": initial, "scopes": initial + ["documents:delete"],
+    }).status_code == 400
+    updated = test_client.patch(path, json={"expected_scopes": initial, "scopes": narrowed})
+    assert updated.status_code == 200
+    assert updated.json()["item"]["scopes"] == narrowed
+    assert token["token"] not in updated.text
+    assert test_client.get("/api/v1/capabilities", headers=pat).status_code == 403
+    assert test_client.patch(path, json={"expected_scopes": initial, "scopes": initial}).status_code == 409
+    assert test_client.patch(path, json={"expected_scopes": narrowed, "scopes": initial}).status_code == 200
+    assert test_client.get("/api/v1/capabilities", headers=pat).status_code == 200
+    assert test_client.get("/api/v1/capabilities", headers=grant_headers).status_code == 403
+    workspace_id = test_client.get("/api/workspaces/current").json()["id"]
+    bound = test_client.post("/api/access-tokens", json={
+        "name": "Bound editable", "scopes": initial, "workspace_id": workspace_id,
+    }).json()
+    bound_path = f"/api/access-tokens/{bound['item']['id']}/scopes"
+    result = test_client.patch(bound_path, json={
+        "expected_scopes": initial, "scopes": initial + ["documents:delete"],
+    })
+    assert result.status_code == 200
+    assert result.json()["item"]["workspace_id"] == workspace_id
+    test_client.cookies.clear()
+    assert test_client.patch(path, headers=pat, json={"expected_scopes": initial, "scopes": narrowed}).status_code == 401
+    assert test_client.delete(f"/api/v1/documents/{note['id']}", headers={
+        "Authorization": f"Bearer {bound['token']}",
+    }).status_code == 204
+
+
 def test_bound_token_cannot_switch_workspace(client):
     test_client, _ = client
     _enable_real_login()
